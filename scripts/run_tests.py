@@ -54,7 +54,7 @@ def main():
 
     test_dir = os.path.join(ROOT, "test")
     # A test is a program; the interop programs (test/interop_*.goose)
-    # need a live peer and are scripts/interop.py's.
+    # need a live peer and are run by test/interop/*/.
     tests = sorted(f for f in os.listdir(test_dir)
                    if f.endswith(".goose") and not f.startswith("interop_")
                    and "fn main()" in open(os.path.join(test_dir, f)).read())

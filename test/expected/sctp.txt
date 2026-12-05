@@ -1,0 +1,17 @@
+crc32c: ok
+wire: INIT, INIT ACK, cookies forged, stale and good, unknown chunks, SACK fields, reset requests, ABORT
+handshake: 2 packets from the client, 2 from the server
+simultaneous open: ok
+handshake with loss: ok
+no answer: no answer to INIT after 9 INITs
+messages: 9 and 30 across, up to 256 KiB; 0 retransmitted
+lossy: 200 messages, 50 of them unordered; retransmissions, fast ones too
+partial reliability: 53 of 100 without retransmissions, the rest skipped; a lifetime honoured
+stream reset: both directions, then the stream used again
+window: the receiver held 100 KB unread for ten minutes and the sender waited; then 80 messages of 20 KB
+shutdown: the queued data delivered, then both sides closed
+shutdown with loss: five times, closed cleanly on both sides
+abort: going away
+peer gone: too many retransmissions
+heartbeats: an idle association kept
+sctp: 3483 checks

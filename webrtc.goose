@@ -19,7 +19,8 @@
 //   webrtc.rtp           RTP and RTCP packets (RFC 3550, 4585, 5104, 8285), and the
 //                        Opus, VP8 and H.264 packetizers (RFC 7587, 7741, 6184)
 //   webrtc.srtp          SRTP and SRTCP (RFC 3711, 7714), keys from DTLS-SRTP (RFC 5764)
-//   webrtc.sctp          SCTP over DTLS (RFC 9260, 8261)
+//   webrtc.sctp          SCTP over DTLS (RFC 9260, 8261), partial reliability (RFC 3758),
+//                        stream reset (RFC 6525)
 //   webrtc.datachannel   data channels and DCEP (RFC 8831, 8832)
 //   webrtc.peer          the peer connection: offer/answer, tracks, data channels
 //

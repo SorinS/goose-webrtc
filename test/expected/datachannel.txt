@@ -1,0 +1,49 @@
+a:
+open 0
+b:
+channel 0 'chat' 'text/plain' type 0 rel 0 prio 256
+message 0 text 'before the ack'
+
+a:
+message 0 text 'hello from b'
+b:
+message 0 text ''
+message 0 binary ''
+message 0 binary 150000
+
+a:
+channel 1 'unordered' '' type 128 rel 0 prio 0
+channel 3 'rexmit' '' type 129 rel 0 prio 0
+channel 5 'timed' '' type 2 rel 300 prio 0
+b:
+message 42 text 'no dcep'
+open 1
+open 3
+open 5
+
+over loss: unordered 60/60, ordered 60/60 in order, rexmit-0 55/60 (27 abandoned, 7 FORWARD TSNs)
+a:
+close 3
+close 0
+b:
+close 0
+close 3
+
+a:
+open 0
+b:
+channel 0 'again' '' type 0 rel 0 prio 0
+message 0 text 'second life'
+
+a:
+close 42
+close 1
+close 5
+close 0
+b:
+close 1
+close 5
+close 42
+close 0
+
+datachannel: 204 checks
