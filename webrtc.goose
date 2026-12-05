@@ -6,8 +6,10 @@
 //
 //   webrtc               this module: shared helpers
 //   webrtc.sdp           SDP (RFC 8866) and JSEP (RFC 9429) offers and answers
-//   webrtc.stun          STUN messages (RFC 8489)
-//   webrtc.ice           an ICE agent (RFC 8445): candidates, checks, nomination
+//   webrtc.stun          STUN messages (RFC 8489): integrity, fingerprint, client
+//                        transactions, Binding over UDP
+//   webrtc.ice           an ICE agent (RFC 8445): candidates, checks, nomination,
+//                        trickle, consent, restart; demux_kind (RFC 7983); a UDP driver
 //   webrtc.dtls          DTLS 1.2 (RFC 6347) with use_srtp (RFC 5764)
 //   webrtc.dtls_record   DTLS records: header, epochs, AEAD protection, the replay window
 //   webrtc.dtls_msg      DTLS handshake framing and reassembly, ClientHello, the cookie,

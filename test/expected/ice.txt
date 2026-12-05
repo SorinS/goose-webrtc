@@ -1,0 +1,23 @@
+parsed: candidate:1966762134 1 udp 2130706431 192.168.1.7 50000 typ host
+parsed: candidate:842163049 1 udp 1677729535 203.0.113.5 61000 typ srflx raddr 10.0.0.5 rport 50000 ufrag Ab12
+parsed: candidate:3 1 udp 2122260223 2001:db8::5 50001 typ host
+demux: [1, 1, 1, 2, 3, 3, 4, 5, 5]
+basic: host 192.0.2.10:4000 -> host 198.51.100.20:5000 | host 198.51.100.20:5000 -> host 192.0.2.10:4000 in 4 ms
+basic: completed after a minute
+lossy: host 192.0.2.10:4000 -> host 198.51.100.20:5000 | host 198.51.100.20:5000 -> host 192.0.2.10:4000
+conflict, both controlling: a controls
+conflict, both controlling: b controls
+conflict, both controlled: a controls
+conflict, both controlled: b controls
+nat: host 192.0.2.10:4000 -> prflx 198.51.100.20:6000 | prflx 198.51.100.20:6000 -> host 192.0.2.10:4000
+srflx: b has host 10.0.0.2:5000 srflx 198.51.100.20:6000
+srflx: candidate:4196228707 1 udp 1694498815 198.51.100.20 6000 typ srflx raddr 10.0.0.2 rport 5000
+srflx: host 192.0.2.10:4000 -> srflx 198.51.100.20:6000 | srflx 198.51.100.20:6000 -> host 192.0.2.10:4000
+srflx: silent server given up after 5000 ms, 4 requests
+trickle: host 192.0.2.10:4000 -> host 198.51.100.20:5000 | host 198.51.100.20:5000 -> host 192.0.2.10:4000
+consent: disconnected, then connected
+consent: failed with consent lost
+restart: connected again, host 192.0.2.10:4000 -> host 198.51.100.20:5000
+unreachable: b failed after 25000 ms (failed_timeout), a after 39500 ms (every pair failed)
+udp: connected over 127.0.0.1, data both ways
+ice: all checks passed

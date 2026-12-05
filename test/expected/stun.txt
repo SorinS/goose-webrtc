@@ -1,0 +1,7 @@
+request: evtj:h6vY priority 1845494271 tie-breaker 10605970187446795062
+response: 192.0.2.1:32853
+response: [2001:db8:1234:5678:11:2233:4455:6677]:32853
+long-term: realm example.org key e8ca7ad59d5eb0518e312911d2dab2a9
+error: 487 Role Conflict unknown [30583, 66]
+transaction: sends at [0, 500, 1500, 3500, 7500, 15500, 31500] ms, failed at 39500 ms
+stun: 16553 checks passed
