@@ -5,7 +5,7 @@
 // driver carries them over UDP.
 //
 //   webrtc               this module: shared helpers
-//   webrtc.sdp           SDP (RFC 8866) and the JSEP offer/answer pieces
+//   webrtc.sdp           SDP (RFC 8866) and JSEP (RFC 9429) offers and answers
 //   webrtc.stun          STUN messages (RFC 8489)
 //   webrtc.ice           an ICE agent (RFC 8445): candidates, checks, nomination
 //   webrtc.dtls          DTLS 1.2 (RFC 6347) with use_srtp (RFC 5764)
