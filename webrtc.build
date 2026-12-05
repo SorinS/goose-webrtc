@@ -1,0 +1,2 @@
+// Programs, not the package's modules.
+exclude = ["examples", "test", "scripts", "tools"];

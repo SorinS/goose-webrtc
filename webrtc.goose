@@ -1,0 +1,27 @@
+// webrtc: WebRTC for the Goose language, after Go's pion/webrtc: peer
+// connections with data channels and media between two peers, both sides.
+// Like goose-quic, each protocol is sans-IO (it takes datagrams and the
+// time, and gives datagrams and the time it next wants to be woken); a
+// driver carries them over UDP.
+//
+//   webrtc               this module: shared helpers
+//   webrtc.sdp           SDP (RFC 8866) and the JSEP offer/answer pieces
+//   webrtc.stun          STUN messages (RFC 8489)
+//   webrtc.ice           an ICE agent (RFC 8445): candidates, checks, nomination
+//   webrtc.dtls          DTLS 1.2 (RFC 6347) with use_srtp (RFC 5764)
+//   webrtc.rtp           RTP and RTCP packets (RFC 3550, 4585)
+//   webrtc.srtp          SRTP and SRTCP (RFC 3711, 7714)
+//   webrtc.sctp          SCTP over DTLS (RFC 9260, 8261)
+//   webrtc.datachannel   data channels and DCEP (RFC 8831, 8832)
+//   webrtc.peer          the peer connection: offer/answer, tracks, data channels
+//
+// All are in the namespace webrtc.
+//
+//   import webrtc from "SorinS/goose-webrtc@v0.9.8";
+//   import crypto from "SorinS/goose-crypto@v0.9.8";
+//   import net from "SorinS/goose-net@v0.9.8";
+//   import webrtc.peer;
+
+namespace webrtc;
+
+import std;
