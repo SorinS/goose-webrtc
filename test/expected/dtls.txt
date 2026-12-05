@@ -1,0 +1,12 @@
+handshake ok
+suites and groups ok
+srtp profiles ok
+cookies ok
+lossy ok
+reassembly ok
+timers ok
+fingerprints ok
+replay ok
+extended master secret ok
+client certificates ok
+434 checks
