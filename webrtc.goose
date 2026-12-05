@@ -9,8 +9,9 @@
 //   webrtc.stun          STUN messages (RFC 8489)
 //   webrtc.ice           an ICE agent (RFC 8445): candidates, checks, nomination
 //   webrtc.dtls          DTLS 1.2 (RFC 6347) with use_srtp (RFC 5764)
-//   webrtc.rtp           RTP and RTCP packets (RFC 3550, 4585)
-//   webrtc.srtp          SRTP and SRTCP (RFC 3711, 7714)
+//   webrtc.rtp           RTP and RTCP packets (RFC 3550, 4585, 5104, 8285), and the
+//                        Opus, VP8 and H.264 packetizers (RFC 7587, 7741, 6184)
+//   webrtc.srtp          SRTP and SRTCP (RFC 3711, 7714), keys from DTLS-SRTP (RFC 5764)
 //   webrtc.sctp          SCTP over DTLS (RFC 9260, 8261)
 //   webrtc.datachannel   data channels and DCEP (RFC 8831, 8832)
 //   webrtc.peer          the peer connection: offer/answer, tracks, data channels
