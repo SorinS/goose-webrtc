@@ -23,13 +23,20 @@
 //                        stream reset (RFC 6525)
 //   webrtc.datachannel   data channels and DCEP (RFC 8831, 8832)
 //   webrtc.peer          the peer connection: offer/answer, tracks, data channels
+//                        (not written yet)
 //
 // All are in the namespace webrtc.
 //
-//   import webrtc from "SorinS/goose-webrtc@v0.9.8";
+// Times are microseconds from any start, and 0 means none (no timer, never
+// woken), so start the clock above 0. The protocols' state is big: hold an
+// SctpAssociation (about 3 MB), a DtlsConn (about 350 KB) and an IceAgent
+// (about 100 KB) on the heap, in a [>..] array as goose-quic holds its
+// connections, not in a stack frame.
+//
+//   import webrtc from "SorinS/goose-webrtc@v0.1.0";
 //   import crypto from "SorinS/goose-crypto@v0.9.8";
 //   import net from "SorinS/goose-net@v0.9.8";
-//   import webrtc.peer;
+//   import webrtc.datachannel;
 
 namespace webrtc;
 

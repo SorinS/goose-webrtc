@@ -4,7 +4,9 @@
 // the address they came from, and the time (ice_recv); it gives the
 // datagrams to send, with the socket and the address (ice_poll); and it
 // says when it next wants to be woken (ice_next_timeout, then
-// ice_on_timeout). A driver at the end carries them over UDP.
+// ice_on_timeout). A driver at the end carries them over UDP. Times are
+// microseconds; start the clock above 0, which ice_next_timeout gives
+// for never.
 //
 //   var a = ice_new_agent(IceConfig { .. }, now);
 //   ice_add_host(a, addr);                       // a socket's address: its base
@@ -998,7 +1000,7 @@ fn ice_response(a: IceAgent&, base: i64, src: const net::AddrPort&, m: const Stu
     a.pairs[p].state = ICE_PAIR_SUCCEEDED;
     a.pairs[p].valid_local = vl;
     a.pairs[p].rtt = a.now - tx.first_sent;
-    if a.first_valid == 0 { a.first_valid = a.now; }
+    if a.first_valid == 0 { a.first_valid = ::max(a.now, 1); }     // 0 would read as not yet
     // Pairs of the same foundation are unfrozen (§7.2.5.3.3).
     for q in a.pairs.len {
         if a.pairs[q].state == ICE_PAIR_FROZEN && ice_same_foundation(a, q, a.pairs[p].local, a.pairs[p].remote) {
@@ -1082,7 +1084,7 @@ fn ice_has_work(a: const IceAgent&) -> bool {
 // When the agent next wants ice_on_timeout (0: no timer).
 fn ice_next_timeout(a: const IceAgent&) -> i64 {
     if a.state == ICE_CLOSED || a.state == ICE_FAILED { return 0; }
-    if a.out_r != a.out_w { return a.now; }
+    if a.out_r != a.out_w { return ::max(a.now, 1); }              // 0 would read as never
     var t: i64 = 0;
     if ice_has_work(a) { t = ::max(a.next_check, 1); }
     for k in ICE_MAX_TXS {

@@ -212,15 +212,34 @@ struct SrtpSsrcState {
     last_use: u64 = 0,
 }
 
+// The cipher of a context that cannot protect anything (SrtpContext { .. },
+// or a failed srtp_context): zero keys and no salt, which srtp_usable
+// refuses.
+fn srtp_no_cipher() -> SrtpCipher {
+    var key: u8[..32] = [];
+    for i in 16 { key.push(0); }
+    let k = SrtpSessionKeys { key: key, salt: [], auth: [] };
+    return srtp_cipher(k);
+}
+
+// One direction's protection. SrtpContext { .. } is an unusable one, as a
+// failed srtp_context returns: the SRTP functions refuse it (false).
 struct SrtpContext {
-    profile: u16,
-    rtp: SrtpCipher,
-    rtcp: SrtpCipher,
-    srtp_window: i64,
-    srtcp_window: i64,
-    srtp_states: SrtpSsrcState[..64],
-    srtcp_states: SrtpSsrcState[..64],
-    clock: u64,
+    profile: u16 = 0,
+    rtp: SrtpCipher = srtp_no_cipher(),
+    rtcp: SrtpCipher = srtp_no_cipher(),
+    srtp_window: i64 = SRTP_DEFAULT_REPLAY_WINDOW,
+    srtcp_window: i64 = SRTP_DEFAULT_REPLAY_WINDOW,
+    srtp_states: SrtpSsrcState[..64] = [],
+    srtcp_states: SrtpSsrcState[..64] = [],
+    clock: u64 = 0,
+}
+
+// Whether c can protect packets: a known profile and its keys, which a
+// failed srtp_context does not have.
+fn srtp_usable(c: const SrtpContext&) -> bool {
+    return srtp_profile_known(c.profile) && c.rtp.salt.len == srtp_salt_len(c.profile)
+        && c.rtcp.salt.len == srtp_salt_len(c.profile);
 }
 
 // A context from session keys already derived, for the RFCs' test vectors
@@ -230,17 +249,9 @@ fn srtp_context_from_session_keys(p: u16, rtp: const SrtpSessionKeys&, rtcp: con
     let ok = srtp_profile_known(p) && rtp.key.len == srtp_key_len(p) && rtcp.key.len == srtp_key_len(p) &&
              rtp.salt.len == srtp_salt_len(p) && rtcp.salt.len == srtp_salt_len(p) &&
              (srtp_is_aead(p) || (rtp.auth.len == 20 && rtcp.auth.len == 20));
-    var key: u8[..32] = [];
-    for i in if ok { srtp_key_len(p) } else { 16 } { key.push(0); }
-    let none = SrtpSessionKeys { key: key, salt: [], auth: [] };
-    let c = SrtpContext {
-        profile: p,
-        rtp: srtp_cipher(if ok { rtp } else { none }),
-        rtcp: srtp_cipher(if ok { rtcp } else { none }),
-        srtp_window: SRTP_DEFAULT_REPLAY_WINDOW, srtcp_window: SRTP_DEFAULT_REPLAY_WINDOW,
-        srtp_states: [], srtcp_states: [], clock: 0,
-    };
-    return c, ok;
+    if !ok { return SrtpContext { .. }, false; }
+    let c = SrtpContext { profile: p, rtp: srtp_cipher(rtp), rtcp: srtp_cipher(rtcp) };
+    return c, true;
 }
 
 // A context for one direction from its master key and salt (pion's
@@ -450,6 +461,7 @@ fn srtcp_gcm_nonce(salt: const u8[:], ssrc: u32, index: u32) -> u8[12] {
 // not an RTP packet or the stream's ROC would wrap (the keys must change
 // first).
 fn srtp_encrypt_rtp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
+    if !srtp_usable(c) { return false; }
     let hl, ok = rtp_header_len(pkt);
     if !ok { return false; }
     let seq = rtp_be16(pkt, 2);
@@ -478,6 +490,7 @@ fn srtp_encrypt_rtp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
 // pkt is too short, the tag does not check or the packet is a replay.
 // Under AES-GCM a packet whose tag fails has its payload zeroed.
 fn srtp_decrypt_rtp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
+    if !srtp_usable(c) { return 0, false; }
     let tl = srtp_rtp_overhead(c.profile);
     let hl, ok = rtp_header_len(pkt);
     if !ok || pkt.len < hl + tl { return 0, false; }
@@ -512,6 +525,7 @@ fn srtp_decrypt_rtp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
 // comes before the index (RFC 7714 §17). False when pkt is shorter than
 // 8 bytes or the index would pass 2^31 - 1.
 fn srtp_encrypt_rtcp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
+    if !srtp_usable(c) { return false; }
     if pkt.len < 8 { return false; }
     let ssrc = rtp_be32(pkt, 4);
     let s .= srtp_state(c, true, ssrc);
@@ -543,6 +557,7 @@ fn srtp_encrypt_rtcp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
 // AES-GCM its encrypted part is then zeroed). A packet sent unencrypted
 // (E clear) is authenticated only.
 fn srtp_decrypt_rtcp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
+    if !srtp_usable(c) { return 0, false; }
     let aead = srtp_is_aead(c.profile);
     let tl: i64 = if aead { 16 } else { 10 };
     if pkt.len < 8 + 4 + tl { return 0, false; }

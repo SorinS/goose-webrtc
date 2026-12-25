@@ -330,8 +330,34 @@ fn pion_vectors() {
     summary();
 }
 
+// What an unusable context does with packets: refuses them all, false.
+fn refuses_all(c: webrtc::SrtpContext&, what: const u8[:]) {
+    var pkt = unhex("800f1234decafbadcafebabeabababababababababababababababab");
+    check(!webrtc::srtp_encrypt_rtp(c, pkt), str(what, ": RTP not protected"));
+    check(!webrtc::srtp_encrypt_rtcp(c, pkt), str(what, ": RTCP not protected"));
+    let n, okd = webrtc::srtp_decrypt_rtp(c, pkt);
+    check(!okd, str(what, ": RTP not opened"));
+    let m, okr = webrtc::srtp_decrypt_rtcp(c, pkt);
+    check(!okr, str(what, ": RTCP not opened"));
+}
+
+// A context that failed, or SrtpContext { .. }, refuses every packet
+// rather than aborting (anser's integration fed one to srtp_encrypt_rtp).
+fn unusable_contexts() {
+    var bad, ok = webrtc::srtp_context(webrtc::SRTP_AES128_CM_HMAC_SHA1_80, unhex("00"), unhex("00"));
+    check(!ok, "a master key of the wrong length: refused");
+    refuses_all(bad, "a failed srtp_context");
+    let short = session(unhex("00"), unhex("00"), unhex("00"));
+    var wrong, okw = webrtc::srtp_context_from_session_keys(webrtc::SRTP_AES128_CM_HMAC_SHA1_80, short, short);
+    check(!okw, "session keys of the wrong lengths: refused");
+    refuses_all(wrong, "a failed srtp_context_from_session_keys");
+    var none = webrtc::SrtpContext { .. };
+    refuses_all(none, "SrtpContext { .. }");
+}
+
 fn main() {
     key_derivation();
+    unusable_contexts();
     keystream();
     rfc7714();
     round_trips(webrtc::SRTP_AES128_CM_HMAC_SHA1_80);

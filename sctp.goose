@@ -4,7 +4,10 @@
 // the packets that arrive and the time (sctp_recv), gives the packets to
 // send (sctp_poll), and says when it next wants to be woken
 // (sctp_next_timeout, then sctp_on_timeout); a driver carries the
-// packets. Messages are written to a stream (sctp_send) and read in the
+// packets. Times are microseconds; start the clock above 0, which
+// sctp_next_timeout gives for never. An association is about 3 MB: hold
+// it on the heap (in a [>..] array), not in a stack frame. Messages are
+// written to a stream (sctp_send) and read in the
 // order they became deliverable (sctp_read).
 //
 // What it does: the four-way handshake with a state cookie (HMAC-SHA256
@@ -767,7 +770,7 @@ fn sctp_recv(a: SctpAssociation&, pkt: const u8[:], now: i64) {
         // every second packet, or after the delay (§6.2).
         a.unacked++;
         if a.got_gap || immediate || a.unacked >= 2 || a.state == SCTP_SHUTDOWN_SENT { a.sack_now = true; }
-        else if a.sack_at == 0 { a.sack_at = now + a.cfg.sack_delay; }
+        else if a.sack_at == 0 { a.sack_at = ::max(now + a.cfg.sack_delay, 1); }
         // §9.2: in SHUTDOWN-SENT, each DATA is answered with a SHUTDOWN too.
         if a.state == SCTP_SHUTDOWN_SENT { a.send_shutdown = true; }
         if a.pend.len > 0 { sctp_try_pending_reset(a); }

@@ -586,9 +586,29 @@ fn udp() {
     webrtc::ice_close_sockets(sb);
 }
 
+// A clock started at 0, which also means "no timer". A driver that
+// sleeps until ice_next_timeout must still be woken for a datagram that
+// waits to be sent (anser's driver was not: next_timeout gave 0, never).
+fn zero_clock() {
+    reset(0);
+    w.now = 0;
+    make(config("aaaa", "aaaaaaaaaaaaaaaaaaaaaa", 1), config("bbbb", "bbbbbbbbbbbbbbbbbbbbbb", 2));
+    connect_basic(true);
+    check(webrtc::ice_next_timeout(w.ag[0]) != 0, "time 0: a started agent asks to be woken");
+    webrtc::ice_on_timeout(w.ag[0], 0);
+    let d, base, to = webrtc::ice_poll(w.ag[0], 0);
+    check(d.len > 0, "time 0: the first check");
+    // B answers the check at time 0: the answer waits in B's queue.
+    let got = webrtc::ice_recv(w.ag[1], 0, w.hosts[0], d, 0);
+    check(webrtc::ice_next_timeout(w.ag[1]) != 0, "time 0: an answer waiting asks to be woken");
+    let ok = run(5000000) { both_up() };
+    check(ok, "time 0: both connected");
+}
+
 fn main() {
     strings();
     demux();
+    zero_clock();
     basic();
     lossy();
     conflict(true, 900, 100);

@@ -3,7 +3,8 @@
 // as goose-quic's: dtls_recv takes a datagram and the time, dtls_poll
 // gives the datagrams to send, dtls_next_timeout says when it next wants
 // to be woken and dtls_on_timeout wakes it; a driver (webrtc.dtls_udp, or
-// ICE's) carries the datagrams. Times are microseconds.
+// ICE's) carries the datagrams. Times are microseconds; start the clock
+// above 0, which dtls_next_timeout gives for never.
 //
 //   var cfg = webrtc::dtls_config(webrtc::dtls_generate_certificate());
 //   cfg.remote_fingerprint.append(fp_from_sdp);       // "sha-256 AB:CD:..."
@@ -657,7 +658,7 @@ fn dtls_peer_retransmits(c: DtlsConn&) {
     if c.dup_resent || c.flight.len == 0 || (!c.is_server && c.state == DTLS_CONNECTED) { return; }
     if c.dup_resent_at != 0 && c.now - c.dup_resent_at < c.cfg.flight_interval / 10 { return; }
     c.dup_resent = true;
-    c.dup_resent_at = c.now;
+    c.dup_resent_at = ::max(c.now, 1);        // 0 would read as never
     dtls_send_flight(c);
 }
 
