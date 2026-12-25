@@ -9,7 +9,7 @@
 namespace webrtc;
 
 import std;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.tls;
 import crypto.bignum;
 import crypto.bignum.gcm;
@@ -116,7 +116,7 @@ fn dtls_plain_record(out: u8[>..]&, ctype: u8, version: u16, epoch: u16, seq: u6
 struct DtlsKeys { aead: i64, key: u8[..32], iv: u8[12], gcm: bignum::AesGcm }
 
 fn dtls_keys(aead: i64, key: const u8[:], iv: const u8[:]) -> DtlsKeys {
-    var k = DtlsKeys { aead: aead, key: [], iv: [0; 12], gcm: bignum::gcm_init(key) };
+    var k = DtlsKeys { aead: aead, key: [], iv: [0; 12], gcm: bignum::aes_gcm_init(key) };
     k.key.append(key);
     for i in iv.len { k.iv[i] = iv[i]; }
     return k;
@@ -130,7 +130,7 @@ fn dtls_no_keys() -> DtlsKeys {
 fn dtls_wipe_keys(k: DtlsKeys&) {
     bignum::ct_zeroize(k.key);
     bignum::ct_zeroize(k.iv);
-    bignum::gcm_zeroize(k.gcm);
+    bignum::aes_gcm_zeroize(k.gcm);
 }
 
 // What protection adds to a record's payload: AES-GCM's explicit nonce and
@@ -177,7 +177,7 @@ fn dtls_seal_record(out: u8[>..]&, k: const DtlsKeys&, ctype: u8, epoch: u16, se
     }
     let start = out.len;
     out.append(payload);
-    let tag = if k.aead == tls::AEAD_AES_GCM { bignum::gcm_encrypt(k.gcm, nonce, aad, out[start..]) }
+    let tag = if k.aead == tls::AEAD_AES_GCM { bignum::aes_gcm_encrypt(k.gcm, nonce, aad, out[start..]) }
               else { bignum::chacha20_poly1305_encrypt(k.key, nonce, aad, out[start..]) };
     out.append(tag);
 }
@@ -199,7 +199,7 @@ fn dtls_open_record(k: const DtlsKeys&, h: const DtlsHeader&, rec: const u8[:]) 
         nonce = dtls_chacha_nonce(k, h.epoch, h.seq);
     }
     let tag = body[body.len - 16..];
-    let ok = if k.aead == tls::AEAD_AES_GCM { bignum::gcm_decrypt(k.gcm, nonce, aad, out, tag) }
+    let ok = if k.aead == tls::AEAD_AES_GCM { bignum::aes_gcm_decrypt(k.gcm, nonce, aad, out, tag) }
              else { bignum::chacha20_poly1305_decrypt(k.key, nonce, aad, out, tag) };
     if !ok { out.clear(); }
     return out, ok;

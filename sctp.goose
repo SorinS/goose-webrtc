@@ -45,7 +45,7 @@ namespace webrtc;
 
 import std;
 import os;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.bignum.hmac;
 
 // The port both WebRTC peers use unless SDP's a=sctp-port says otherwise.
@@ -581,7 +581,7 @@ fn sctp_make_cookie(a: const SctpAssociation&, peer_vtag: u32, peer_tsn: u32, pe
     c.push(if peer_fwd { 1 } else { 0 });
     sctp_put_u32(c, (now >> 32) as! u32);
     sctp_put_u32(c, now as! u32);
-    let mac = bignum::hmac_sha256_32(a.secret, c);
+    let mac = bignum::hmac_sha256(a.secret, c);
     c.append(mac);
     return c;
 }
@@ -593,7 +593,7 @@ struct SctpCookie { peer_vtag: u32, peer_tsn: u32, peer_rwnd: u32, peer_os: i64,
 fn sctp_open_cookie(a: const SctpAssociation&, c: const u8[:], now: i64) -> SctpCookie, i64 {
     var k = SctpCookie { peer_vtag: 0, peer_tsn: 0, peer_rwnd: 0, peer_os: 0, peer_mis: 0, peer_fwd: false, made: 0 };
     if c.len != SCTP_COOKIE_LEN + 32 || c[0] != 1 { return k, -1; }
-    let mac = bignum::hmac_sha256_32(a.secret, c[..SCTP_COOKIE_LEN]);
+    let mac = bignum::hmac_sha256(a.secret, c[..SCTP_COOKIE_LEN]);
     var diff: u8 = 0;
     for i in 32 { diff |= mac[i] ^ c[SCTP_COOKIE_LEN + i]; }
     if diff != 0 || sctp_u32(c, 1) != a.my_vtag || sctp_u32(c, 9) != a.my_tsn0 as! u32 { return k, -1; }

@@ -2,8 +2,8 @@
 
 import std;
 import webrtc from "..";
-import crypto from "SorinS/goose-crypto@v0.9.8";
-import net from "SorinS/goose-net@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
+import net from "SorinS/goose-net@v1.0.0";
 import crypto.bignum.sha256;
 
 fn main() {

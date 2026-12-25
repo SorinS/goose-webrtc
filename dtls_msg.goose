@@ -8,7 +8,7 @@
 namespace webrtc;
 
 import std;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.tls;
 import crypto.bignum;
 import crypto.bignum.hmac;

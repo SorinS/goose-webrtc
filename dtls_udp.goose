@@ -17,7 +17,7 @@
 namespace webrtc;
 
 import std;
-import net from "SorinS/goose-net@v0.9.8";
+import net from "SorinS/goose-net@v1.0.0";
 import net;
 import dtls;
 

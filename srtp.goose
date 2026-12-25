@@ -26,7 +26,7 @@ namespace webrtc;
 import std;
 import webrtc;
 import rtp;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.bignum.aes;
 import crypto.bignum.gcm;
 import crypto.bignum.sha1;
@@ -177,7 +177,7 @@ struct SrtpCipher {
 }
 
 fn srtp_cipher(k: const SrtpSessionKeys&) -> SrtpCipher {
-    var c = SrtpCipher { gcm: bignum::gcm_init(k.key), salt: [], ipad: bignum::sha1_init(), opad: bignum::sha1_init() };
+    var c = SrtpCipher { gcm: bignum::aes_gcm_init(k.key), salt: [], ipad: bignum::sha1_init(), opad: bignum::sha1_init() };
     c.salt.append(k.salt);
     var kp: u8[64] = [0x36; 64];
     for i in k.auth.len { kp[i] ^= k.auth[i]; }
@@ -472,7 +472,7 @@ fn srtp_encrypt_rtp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
     srtp_update_roc(s, seq, diff);
     if srtp_is_aead(c.profile) {
         let nonce = srtp_gcm_nonce(c.rtp.salt, ssrc, roc, seq);
-        let tag = bignum::gcm_encrypt(c.rtp.gcm, nonce, pkt[..hl], pkt[hl..]);
+        let tag = bignum::aes_gcm_encrypt(c.rtp.gcm, nonce, pkt[..hl], pkt[hl..]);
         pkt.append(tag);
         return true;
     }
@@ -503,7 +503,7 @@ fn srtp_decrypt_rtp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
     let n = pkt.len - tl;
     if srtp_is_aead(c.profile) {
         let nonce = srtp_gcm_nonce(c.rtp.salt, ssrc, roc, seq);
-        if !bignum::gcm_decrypt(c.rtp.gcm, nonce, pkt[..hl], pkt[hl..n], pkt[n..]) { return 0, false; }
+        if !bignum::aes_gcm_decrypt(c.rtp.gcm, nonce, pkt[..hl], pkt[hl..n], pkt[n..]) { return 0, false; }
     } else {
         var r: u8[4] = [0; 4];
         rtp_set32(r, 0, roc);
@@ -539,7 +539,7 @@ fn srtp_encrypt_rtcp(c: SrtpContext&, pkt: u8[>..]&) -> bool {
         for i in 8 { aad[i] = pkt[i]; }
         for i in 4 { aad[8 + i] = word[i]; }
         let nonce = srtcp_gcm_nonce(c.rtcp.salt, ssrc, index);
-        let tag = bignum::gcm_encrypt(c.rtcp.gcm, nonce, aad, pkt[8..]);
+        let tag = bignum::aes_gcm_encrypt(c.rtcp.gcm, nonce, aad, pkt[8..]);
         pkt.append(tag);
         pkt.append(word);
         return true;
@@ -576,7 +576,7 @@ fn srtp_decrypt_rtcp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
             var aad: u8[12] = [0; 12];
             for i in 8 { aad[i] = pkt[i]; }
             for i in 4 { aad[8 + i] = pkt[at + i]; }
-            if !bignum::gcm_decrypt(c.rtcp.gcm, nonce, aad, pkt[8..n], pkt[n..at]) { return 0, false; }
+            if !bignum::aes_gcm_decrypt(c.rtcp.gcm, nonce, aad, pkt[8..n], pkt[n..at]) { return 0, false; }
         } else {
             // All of the packet and the index are authenticated, nothing
             // encrypted (RFC 7714 §17.1).
@@ -584,7 +584,7 @@ fn srtp_decrypt_rtcp(c: SrtpContext&, pkt: u8[:]) -> i64, bool {
             aad.append(pkt[..n]);
             aad.append(pkt[at..]);
             var none: u8[0] = [];
-            if !bignum::gcm_decrypt(c.rtcp.gcm, nonce, aad, none, pkt[n..at]) { return 0, false; }
+            if !bignum::aes_gcm_decrypt(c.rtcp.gcm, nonce, aad, none, pkt[n..at]) { return 0, false; }
         }
     } else {
         n = at;

@@ -35,8 +35,8 @@ namespace webrtc;
 
 import std;
 import os;
-import crypto from "SorinS/goose-crypto@v0.9.8";
-import net from "SorinS/goose-net@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
+import net from "SorinS/goose-net@v1.0.0";
 import crypto.bignum.hmac;
 import net.ip;
 

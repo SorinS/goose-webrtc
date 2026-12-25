@@ -12,7 +12,7 @@
 
 import std;
 import webrtc from "..";
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.tls;
 import crypto.x509;
 import crypto.x509.keys;
@@ -491,10 +491,10 @@ fn fingerprints() {
     nocolon[10] = '-';
     check(!webrtc::dtls_fingerprint_matches(CERT_A.der, nocolon), "the colons");
     // A certificate loaded from DER, and one whose key is not its own.
-    let k = x509::marshal_pkcs8(CERT_A.key);
+    let k, okk = x509::marshal_pkcs8(CERT_A.key);
     let la, oka = webrtc::dtls_certificate(CERT_A.der, k);
     let lb, okb = webrtc::dtls_certificate(CERT_B.der, k);
-    check(oka && la.der == CERT_A.der && !okb, "loading a certificate");
+    check(okk && oka && la.der == CERT_A.der && !okb, "loading a certificate");
     print("fingerprints ok");
 }
 
@@ -584,7 +584,7 @@ fn client_auth() {
     // An RSA client certificate, its CertificateVerify by RSA-PSS.
     let rk = x509::generate_key(x509::KEY_RSA, 2048);
     var t, okt = x509::template("CN=WebRTC", 1700000000, 2100000000);
-    let der, e = x509::create_certificate(t, x509::marshal_public_key(rk), "", rk);
+    let der, e = x509::create_certificate(t, x509::marshal_public_key(rk), rk);
     check(okt && e == x509::OK, "an RSA certificate");
     var rsa = webrtc::dtls_no_certificate();
     rsa.der.append(der);

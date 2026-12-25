@@ -47,7 +47,7 @@
 namespace webrtc;
 
 import std;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.tls;
 import crypto.tls.schedule;
 import crypto.bignum;
@@ -55,6 +55,8 @@ import crypto.bignum.x25519;
 import crypto.bignum.ec;
 import crypto.bignum.hmac;
 import crypto.bignum.ct;
+import crypto.bignum.sha256;
+import crypto.bignum.sha512;
 import crypto.asn1;
 import crypto.x509;
 import crypto.x509.keys;
@@ -173,7 +175,7 @@ struct DtlsConn {
     suite: tls::Suite, group: u16, srtp_profile: u16, ems: bool, secure_reneg: bool,
     client_random: u8[32], server_random: u8[32], cookie: u8[..255], hvr_count: i64,
     ecdh_sk: u8[..66], peer_share: u8[..256],
-    master: u8[..48], log: tls::Log12,
+    master: u8[..48], log: DtlsLog,
     cert_requested: bool, peer_schemes: u16[..32],
     peer_cert: u8[..8192],             // the peer's leaf certificate, DER
     // The record layer: epoch 0 is plaintext, epoch 1 under the keys; a
@@ -205,7 +207,7 @@ fn dtls_new_conn(cfg: const DtlsConfig&, is_server: bool, now: i64) -> DtlsConn 
         alert: 0, alert_received: false, timed_out: false, peer_addr: [], started: now, now: now,
         suite: s, group: 0, srtp_profile: 0, ems: false, secure_reneg: false,
         client_random: [0; 32], server_random: [0; 32], cookie: [], hvr_count: 0,
-        ecdh_sk: [], peer_share: [], master: [], log: tls::log12(), cert_requested: false, peer_schemes: [], peer_cert: [],
+        ecdh_sk: [], peer_share: [], master: [], log: dtls_log(), cert_requested: false, peer_schemes: [], peer_cert: [],
         write_epoch: 0, write_seq: [0; 2], wkeys: dtls_no_keys(), has_wkeys: false,
         rkeys: dtls_no_keys(), has_rkeys: false, replay: [dtls_replay(); 2], rec_seq: 0,
         send_seq: 0, recv_seq: 0, slots: [dtls_slot(); 8], ch: [],
@@ -367,7 +369,7 @@ fn dtls_flight_add(c: DtlsConn&, kind: u8, epoch: u16, m: const u8[:]) {
 fn dtls_add_hs(c: DtlsConn&, ty: u8, body: const u8[:], epoch: u16) {
     let m = dtls_hs_message(ty, c.send_seq, body);
     c.send_seq++;
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     dtls_flight_add(c, 0, epoch, m);
 }
 
@@ -729,6 +731,42 @@ fn dtls_message_in(c: DtlsConn&, m: const u8[:], epoch: u16) -> i64 {
 
 // --- Keys -----------------------------------------------------------------------------
 
+// The handshake messages so far, hashed (RFC 5246 §7.4.9). CertificateVerify
+// signs them with its scheme's hash, known only once CertificateRequest
+// has come, so all three hashes run from the first message.
+struct DtlsLog { s256: bignum::Sha256, s384: bignum::Sha512, s512: bignum::Sha512 }
+
+fn dtls_log() -> DtlsLog { DtlsLog { s256: bignum::sha256_init(), s384: bignum::sha384_init(), s512: bignum::sha512_init() } }
+
+fn dtls_log_add(l: DtlsLog&, msg: const u8[:]) {
+    bignum::sha256_update(l.s256, msg);
+    bignum::sha512_update(l.s384, msg);
+    bignum::sha512_update(l.s512, msg);
+}
+
+// The digest of the messages so far by SHA-256, -384 or -512.
+fn dtls_log_digest(l: const DtlsLog&, hash: i64) -> u8[>..] {
+    var out: u8[>..] = [];
+    if hash == 256 {
+        var c = l.s256;
+        out.append(bignum::sha256_final(c));
+    } else if hash == 384 {
+        var c = l.s384;
+        out.append(bignum::sha384_final(c));
+    } else {
+        assert(hash == 512);
+        var c = l.s512;
+        out.append(bignum::sha512_final(c));
+    }
+    return out;
+}
+
+// Whether got is the peer's Finished.verify_data, compared in constant time.
+fn dtls_finished_ok(hash: i64, master: const u8[:], client: bool, th: const u8[:], got: const u8[:]) -> bool {
+    let want = tls::finished12(hash, master, client, th);
+    return got.len == want.len && bignum::ct_eq_bytes(want, got) == 1;
+}
+
 // A fresh ECDH key for the group; its public value.
 fn dtls_make_ecdh(c: DtlsConn&, g: u16) -> u8[>..] {
     var out: u8[>..] = [];
@@ -742,7 +780,7 @@ fn dtls_make_ecdh(c: DtlsConn&, g: u16) -> u8[>..] {
         return out;
     }
     let curve = if g == DTLS_GROUP_P256 { bignum::p256() } else { bignum::p384() };
-    let sk, pk = bignum::ec_keypair(curve);
+    let sk, pk = bignum::ec_keygen(curve);
     c.ecdh_sk.append(sk);
     out.append(pk);
     return out;
@@ -775,7 +813,7 @@ fn dtls_ecdh_secret(c: const DtlsConn&, peer: const u8[:]) -> u8[>..], bool {
 // transcript through ClientKeyExchange (RFC 7627 §4), or the old one; then
 // both directions' keys, the epoch 1 a side writes and reads.
 fn dtls_derive_keys(c: DtlsConn&, pms: const u8[:]) {
-    let session_hash = tls::log12_digest(c.log, c.suite.hash);
+    let session_hash = dtls_log_digest(c.log, c.suite.hash);
     let ms = tls::master_secret12(c.suite.hash, pms, c.ems, session_hash, c.client_random, c.server_random);
     c.master.clear();
     c.master.append(ms);
@@ -1014,9 +1052,9 @@ fn dtls_client_server_hello(c: DtlsConn&, m: const u8[:]) -> i64 {
     c.ems = ems;
     c.srtp_profile = profile as! u16;
     for i in 32 { c.server_random[i] = m[random.pos + i]; }
-    c.log = tls::log12();
-    tls::log12_add(c.log, c.ch);
-    tls::log12_add(c.log, m);
+    c.log = dtls_log();
+    dtls_log_add(c.log, c.ch);
+    dtls_log_add(c.log, m);
     // The ClientHello's timer stops: the server's flight goes on under its own.
     c.rtx_at = 0;
     c.hs = DTLS_CL_WAIT_CERT;
@@ -1032,7 +1070,7 @@ fn dtls_client_certificate(c: DtlsConn&, m: const u8[:]) -> i64 {
     if k != x509::KEY_EC_P256 && k != x509::KEY_EC_P384 && k != x509::KEY_EC_P521 {
         return dtls_fail(c, 43);                        // unsupported_certificate: the suites are ECDSA's
     }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.hs = DTLS_CL_WAIT_SKE;
     return 0;
 }
@@ -1061,7 +1099,7 @@ fn dtls_client_key_exchange_in(c: DtlsConn&, m: const u8[:]) -> i64 {
     c.group = group as! u16;
     c.peer_share.clear();
     c.peer_share.append(m[point.pos..point.end]);
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.hs = DTLS_CL_WAIT_CR_SHD;
     return 0;
 }
@@ -1080,7 +1118,7 @@ fn dtls_client_certificate_request(c: DtlsConn&, m: const u8[:]) -> i64 {
         if c.peer_schemes.len < c.peer_schemes.cap { c.peer_schemes.push(v as! u16); }
     }
     c.cert_requested = true;
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.hs = DTLS_CL_WAIT_SHD;
     return 0;
 }
@@ -1089,7 +1127,7 @@ fn dtls_client_certificate_request(c: DtlsConn&, m: const u8[:]) -> i64 {
 // ClientKeyExchange, [CertificateVerify], change_cipher_spec, Finished.
 fn dtls_client_server_hello_done(c: DtlsConn&, m: const u8[:]) -> i64 {
     if m.len != DTLS_HS_HEADER_LEN { return dtls_fail(c, tls::ALERT_DECODE_ERROR); }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.flight.clear();
     var scheme: u16 = 0;
     if c.cert_requested {
@@ -1106,7 +1144,7 @@ fn dtls_client_server_hello_done(c: DtlsConn&, m: const u8[:]) -> i64 {
     dtls_derive_keys(c, pms);
     if scheme != 0 {
         let alg, h, salt, oka = dtls_scheme_alg(scheme);
-        let sig, oks = dtls_sign(c, scheme, tls::log12_digest(c.log, h));
+        let sig, oks = dtls_sign(c, scheme, dtls_log_digest(c.log, h));
         if !oks { return dtls_fail(c, tls::ALERT_INTERNAL_ERROR); }
         var cv: u8[>..] = [];
         dtls_put_u16(cv, scheme);
@@ -1115,7 +1153,7 @@ fn dtls_client_server_hello_done(c: DtlsConn&, m: const u8[:]) -> i64 {
         dtls_add_hs(c, tls::HS_CERTIFICATE_VERIFY, cv, 0);
     }
     dtls_add_ccs(c);
-    let fin = tls::finished12(c.suite.hash, c.master, true, tls::log12_digest(c.log, c.suite.hash));
+    let fin = tls::finished12(c.suite.hash, c.master, true, dtls_log_digest(c.log, c.suite.hash));
     dtls_add_hs(c, tls::HS_FINISHED, fin, 1);
     dtls_start_flight(c, true);
     c.hs = DTLS_CL_WAIT_FINISHED;
@@ -1124,10 +1162,10 @@ fn dtls_client_server_hello_done(c: DtlsConn&, m: const u8[:]) -> i64 {
 
 fn dtls_client_finished(c: DtlsConn&, m: const u8[:]) -> i64 {
     if m.len - DTLS_HS_HEADER_LEN != 12 { return dtls_fail(c, tls::ALERT_DECODE_ERROR); }
-    if !tls::finished12_ok(c.suite.hash, c.master, false, tls::log12_digest(c.log, c.suite.hash), m[DTLS_HS_HEADER_LEN..]) {
+    if !dtls_finished_ok(c.suite.hash, c.master, false, dtls_log_digest(c.log, c.suite.hash), m[DTLS_HS_HEADER_LEN..]) {
         return dtls_fail(c, tls::ALERT_DECRYPT_ERROR);
     }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.rtx_at = 0;
     c.hs = DTLS_HS_DONE;
     c.state = DTLS_CONNECTED;
@@ -1231,8 +1269,8 @@ fn dtls_server_client_hello(c: DtlsConn&, f: const DtlsFrag&, body: const u8[:])
     c.suite = s;
     c.group = group;
     assert(::random_bytes(c.server_random));
-    c.log = tls::log12();
-    tls::log12_add(c.log, m);
+    c.log = dtls_log();
+    dtls_log_add(c.log, m);
     c.flight.clear();
     // ServerHello.
     var b: u8[>..] = [];
@@ -1316,7 +1354,7 @@ fn dtls_server_certificate(c: DtlsConn&, m: const u8[:]) -> i64 {
             return dtls_fail(c, 43);                    // unsupported_certificate
         }
     }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.hs = DTLS_SV_WAIT_CKE;
     return 0;
 }
@@ -1328,7 +1366,7 @@ fn dtls_server_key_exchange(c: DtlsConn&, m: const u8[:]) -> i64 {
     if !dtls_done(r) || p.end == p.pos { return dtls_fail(c, tls::ALERT_DECODE_ERROR); }
     let pms, ok = dtls_ecdh_secret(c, m[p.pos..p.end]);
     if !ok { return dtls_fail(c, tls::ALERT_ILLEGAL_PARAMETER); }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     dtls_derive_keys(c, pms);
     c.hs = if c.peer_cert.len > 0 { DTLS_SV_WAIT_CV } else { DTLS_SV_WAIT_FINISHED };
     return 0;
@@ -1342,8 +1380,8 @@ fn dtls_server_certificate_verify(c: DtlsConn&, m: const u8[:]) -> i64 {
     if !dtls_done(r) { return dtls_fail(c, tls::ALERT_DECODE_ERROR); }
     let alg, h, salt, oka = dtls_scheme_alg(scheme);
     if !oka { return dtls_fail(c, tls::ALERT_ILLEGAL_PARAMETER); }
-    if !dtls_verify(c, scheme, tls::log12_digest(c.log, h), m[sig.pos..sig.end]) { return dtls_fail(c, tls::ALERT_DECRYPT_ERROR); }
-    tls::log12_add(c.log, m);
+    if !dtls_verify(c, scheme, dtls_log_digest(c.log, h), m[sig.pos..sig.end]) { return dtls_fail(c, tls::ALERT_DECRYPT_ERROR); }
+    dtls_log_add(c.log, m);
     c.hs = DTLS_SV_WAIT_FINISHED;
     return 0;
 }
@@ -1352,13 +1390,13 @@ fn dtls_server_certificate_verify(c: DtlsConn&, m: const u8[:]) -> i64 {
 // Finished. It has no timer: it goes again when the client's flight does.
 fn dtls_server_finished(c: DtlsConn&, m: const u8[:]) -> i64 {
     if m.len - DTLS_HS_HEADER_LEN != 12 { return dtls_fail(c, tls::ALERT_DECODE_ERROR); }
-    if !tls::finished12_ok(c.suite.hash, c.master, true, tls::log12_digest(c.log, c.suite.hash), m[DTLS_HS_HEADER_LEN..]) {
+    if !dtls_finished_ok(c.suite.hash, c.master, true, dtls_log_digest(c.log, c.suite.hash), m[DTLS_HS_HEADER_LEN..]) {
         return dtls_fail(c, tls::ALERT_DECRYPT_ERROR);
     }
-    tls::log12_add(c.log, m);
+    dtls_log_add(c.log, m);
     c.flight.clear();
     dtls_add_ccs(c);
-    let fin = tls::finished12(c.suite.hash, c.master, false, tls::log12_digest(c.log, c.suite.hash));
+    let fin = tls::finished12(c.suite.hash, c.master, false, dtls_log_digest(c.log, c.suite.hash));
     dtls_add_hs(c, tls::HS_FINISHED, fin, 1);
     dtls_start_flight(c, false);
     c.hs = DTLS_HS_DONE;

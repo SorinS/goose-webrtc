@@ -8,7 +8,7 @@
 namespace webrtc;
 
 import std;
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import crypto.bignum;
 import crypto.bignum.hmac;
 import crypto.bignum.ct;
@@ -30,7 +30,7 @@ fn dtls_generate_certificate() -> DtlsCertificate {
     let now = time_ns() / 1000000000;
     var t, ok = x509::template("CN=WebRTC", now - 86400, now + 30 * 86400);
     t.key_usage = x509::KU_DIGITAL_SIGNATURE;
-    let der, e = x509::create_certificate(t, x509::marshal_public_key(k), "", k);
+    let der, e = x509::create_certificate(t, x509::marshal_public_key(k), k);
     assert(ok && e == x509::OK);
     var c = DtlsCertificate { der: [], key: k };
     c.der.append(der);
@@ -42,9 +42,9 @@ fn dtls_generate_certificate() -> DtlsCertificate {
 // certificate's.
 fn dtls_certificate(der: const u8[:], key_der: const u8[:]) -> DtlsCertificate, bool {
     var c = dtls_no_certificate();
-    let k, okk = x509::parse_private_key(key_der);
+    let k, ek = x509::parse_private_key(key_der);
     let cert, e = x509::parse(der);
-    if !okk || e != x509::OK || der.len > c.der.cap { return c, false; }
+    if ek != x509::OK || e != x509::OK || der.len > c.der.cap { return c, false; }
     if x509::marshal_public_key(k) != cert.der[cert.spki.start..cert.spki.end] { return c, false; }
     c.der.append(der);
     c.key = k;

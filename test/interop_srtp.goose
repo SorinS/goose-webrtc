@@ -11,7 +11,7 @@
 
 import std;
 import webrtc from "..";
-import crypto from "SorinS/goose-crypto@v0.9.8";
+import crypto from "SorinS/goose-crypto@v1.0.0";
 import webrtc.rtp;
 import webrtc.srtp;
 
