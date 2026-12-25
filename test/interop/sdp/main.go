@@ -7,12 +7,15 @@
 //	go run . run GOOSE ../..              the interop, with the compiler GOOSE and test/
 //
 // Host candidates are rewritten to 192.0.2.1 (RFC 5737), so no local
-// address reaches the vectors.
+// address reaches the vectors; and pion gathers on loopback only, so the
+// test opens no socket on a public address (a test box may kill a process
+// that does).
 package main
 
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +44,8 @@ func newPC() *webrtc.PeerConnection {
 	se.SetNAT1To1IPs([]string{"192.0.2.1"}, webrtc.ICECandidateTypeHost)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
 	m := &webrtc.MediaEngine{}
 	check(m.RegisterDefaultCodecs(), "codecs")
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(se), webrtc.WithMediaEngine(m))
