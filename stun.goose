@@ -2,8 +2,8 @@
 // messages read and written, the attributes RFC 8489 and RFC 8445 define,
 // MESSAGE-INTEGRITY (HMAC-SHA1) and MESSAGE-INTEGRITY-SHA256 with short-
 // and long-term credentials, FINGERPRINT; a client transaction with RFC
-// 8489's retransmissions, sans-IO; and a Binding request over UDP for the
-// address a STUN server sees (server-reflexive discovery).
+// 8489's retransmissions, sans-IO. webrtc.udp sends a Binding request
+// over a UDP socket for the address a STUN server sees.
 //
 // A message is read into a StunMsg, which keeps where each attribute is in
 // the caller's bytes and copies nothing; the getters take both. A message
@@ -36,9 +36,8 @@ namespace webrtc;
 import std;
 import os;
 import crypto from "SorinS/goose-crypto@v1.0.0";
-import net from "SorinS/goose-net@v1.0.0";
 import crypto.bignum.hmac;
-import net.ip;
+import addr;
 
 let STUN_HEADER: i64 = 20;
 let STUN_MAGIC: u32 = 0x2112a442;
@@ -256,18 +255,18 @@ fn stun_get_u64(m: const StunMsg&, b: const u8[:], typ: u16) -> u64, bool {
 
 fn stun_priority(m: const StunMsg&, b: const u8[:]) -> u32, bool { return stun_get_u32(m, b, STUN_ATTR_PRIORITY); }
 
-fn stun_no_addr_port() -> net::AddrPort { net::AddrPort { addr: net::no_addr(), port: 0 } }
+fn stun_no_addr_port() -> AddrPort { AddrPort { addr: addr_none(), port: 0 } }
 
 // The same address and port, an IPv4-mapped address the same as the IPv4 one.
-fn stun_same_addr_port(a: const net::AddrPort&, b: const net::AddrPort&) -> bool {
-    let x = net::unmap(a.addr);
-    let y = net::unmap(b.addr);
-    return a.port == b.port && net::addr_equal(x, y);
+fn stun_same_addr_port(a: const AddrPort&, b: const AddrPort&) -> bool {
+    let x = addr_unmap(a.addr);
+    let y = addr_unmap(b.addr);
+    return a.port == b.port && addr_equal(x, y);
 }
 
 // An address attribute's value (§14.1, §14.2): family, port, address; the
 // XOR form taken apart with the magic cookie and the transaction ID.
-fn stun_read_address(v: const u8[:], tid: const u8[:], xor: bool) -> net::AddrPort, bool {
+fn stun_read_address(v: const u8[:], tid: const u8[:], xor: bool) -> AddrPort, bool {
     var ap = stun_no_addr_port();
     if v.len < 4 { return ap, false; }
     var port = stun_be16(v, 2);
@@ -280,20 +279,20 @@ fn stun_read_address(v: const u8[:], tid: const u8[:], xor: bool) -> net::AddrPo
     for i in 12 { mask[4 + i] = tid[i]; }
     var raw: u8[16] = [0; 16];
     for i in n { raw[i] = if xor { v[4 + i] ^ mask[i] } else { v[4 + i] }; }
-    let a, ok = net::addr_from_bytes(raw[..n]);
+    let a, ok = addr_from_bytes(raw[..n]);
     if !ok { return ap, false; }
     ap.addr = a;
     ap.port = port;
     return ap, true;
 }
 
-fn stun_xor_mapped_address(m: const StunMsg&, b: const u8[:]) -> net::AddrPort, bool {
+fn stun_xor_mapped_address(m: const StunMsg&, b: const u8[:]) -> AddrPort, bool {
     let v, ok = stun_get(m, b, STUN_ATTR_XOR_MAPPED_ADDRESS);
     if !ok { return stun_no_addr_port(), false; }
     return stun_read_address(v, m.tid, true);
 }
 
-fn stun_mapped_address(m: const StunMsg&, b: const u8[:]) -> net::AddrPort, bool {
+fn stun_mapped_address(m: const StunMsg&, b: const u8[:]) -> AddrPort, bool {
     let v, ok = stun_get(m, b, STUN_ATTR_MAPPED_ADDRESS);
     if !ok { return stun_no_addr_port(), false; }
     return stun_read_address(v, m.tid, false);
@@ -378,9 +377,9 @@ fn stun_add_flag(out: u8[>..]&, typ: u16) { stun_add(out, typ, ""); }
 
 // MAPPED-ADDRESS or XOR-MAPPED-ADDRESS (and the like) for ap; the XOR
 // form with this message's transaction ID, so after stun_begin.
-fn stun_add_address(out: u8[>..]&, typ: u16, ap: const net::AddrPort&, xor: bool) {
-    let a = net::unmap(ap.addr);
-    let raw = net::addr_bytes(a);
+fn stun_add_address(out: u8[>..]&, typ: u16, ap: const AddrPort&, xor: bool) {
+    let a = addr_unmap(ap.addr);
+    let raw = addr_bytes(a);
     assert(raw.len == 4 || raw.len == 16);
     var mask: u8[16] = [0x21, 0x12, 0xa4, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for i in 12 { mask[4 + i] = out[8 + i]; }
@@ -394,7 +393,7 @@ fn stun_add_address(out: u8[>..]&, typ: u16, ap: const net::AddrPort&, xor: bool
     stun_add(out, typ, v);
 }
 
-fn stun_add_xor_mapped_address(out: u8[>..]&, ap: const net::AddrPort&) {
+fn stun_add_xor_mapped_address(out: u8[>..]&, ap: const AddrPort&) {
     stun_add_address(out, STUN_ATTR_XOR_MAPPED_ADDRESS, ap, true);
 }
 
@@ -558,53 +557,4 @@ fn stun_tx_answer(t: StunTransaction&, m: const StunMsg&) -> bool {
     if c != STUN_CLASS_SUCCESS && c != STUN_CLASS_ERROR { return false; }
     t.state = STUN_TX_DONE;
     return true;
-}
-
-// --- Binding over UDP -----------------------------------------------------------
-
-// A STUN server's address: host (a name or an address) and port, the
-// first IPv4 address the resolver has (else the first), and whether it
-// resolved.
-fn stun_server_addr(host: const u8[:], port: i64) -> net::AddrPort, bool {
-    var ap = stun_no_addr_port();
-    let addrs, e = net::lookup_host(host);
-    if e < 0 || addrs.len == 0 { return ap, false; }
-    ap.addr = net::unmap(addrs[0]);
-    for a in addrs { if net::unmap(a).kind == 4 { ap.addr = net::unmap(a); break; } }
-    ap.port = port;
-    return ap, true;
-}
-
-// A Binding request from the socket fd (a listen_udp one) to server, sent
-// again as RFC 8489 has it until a response comes or timeout_ms passes:
-// the address the server saw (XOR-MAPPED-ADDRESS, else MAPPED-ADDRESS)
-// and 0; net::ERR_TIMEOUT; or net::ERR_IO for an error response or a
-// response without an address. Datagrams from elsewhere, or not this
-// transaction's, are dropped.
-fn stun_binding(fd: i64, server: const net::AddrPort&, timeout_ms: i64) -> net::AddrPort, i64 {
-    var req: u8[>..] = [];
-    stun_begin(req, STUN_BINDING_REQUEST, stun_new_tid());
-    stun_add_fingerprint(req);
-    let start = time_ns() / 1000;
-    let deadline = start + timeout_ms * 1000;
-    var t = stun_transaction(req, start);
-    var buf: u8[1500] = [0; 1500];
-    loop {
-        let now = time_ns() / 1000;
-        if stun_tx_due(t, now) { let n = net::send_to(fd, t.req, server); }
-        if t.state == STUN_TX_TIMEOUT || now >= deadline { return stun_no_addr_port(), net::ERR_TIMEOUT; }
-        let wait = ::max(::min(t.next, deadline) - now, 1000);
-        let n, from = net::recv_from(fd, buf, ((wait + 999) / 1000) as! i32);
-        if n <= 0 { continue; }
-        let d = buf[..n];
-        let m, ok = stun_decode(d);
-        if !ok || !stun_same_addr_port(from, server) { continue; }
-        if !stun_tx_answer(t, m) { continue; }
-        if stun_class(m.typ) == STUN_CLASS_ERROR { return stun_no_addr_port(), net::ERR_IO; }
-        let x, has_x = stun_xor_mapped_address(m, d);
-        if has_x { return x, 0; }
-        let a, has_a = stun_mapped_address(m, d);
-        if has_a { return a, 0; }
-        return stun_no_addr_port(), net::ERR_IO;
-    }
 }

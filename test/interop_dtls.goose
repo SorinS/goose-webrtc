@@ -15,7 +15,7 @@ import webrtc from "..";
 import crypto from "SorinS/goose-crypto@v1.0.0";
 import net from "SorinS/goose-net@v1.0.0";
 import webrtc.dtls;
-import webrtc.dtls_udp;
+import webrtc.udp;
 
 fn fail(why: const u8[:]) {
     print("FAIL ", why);

@@ -4,9 +4,9 @@
 // the address they came from, and the time (ice_recv); it gives the
 // datagrams to send, with the socket and the address (ice_poll); and it
 // says when it next wants to be woken (ice_next_timeout, then
-// ice_on_timeout). A driver at the end carries them over UDP. Times are
-// microseconds; start the clock above 0, which ice_next_timeout gives
-// for never.
+// ice_on_timeout). The caller carries the datagrams (webrtc.udp does,
+// over UDP sockets). Times are microseconds; start the clock above 0,
+// which ice_next_timeout gives for never.
 //
 //   var a = ice_new_agent(IceConfig { .. }, now);
 //   ice_add_host(a, addr);                       // a socket's address: its base
@@ -42,8 +42,7 @@ namespace webrtc;
 import std;
 import os;
 import crypto from "SorinS/goose-crypto@v1.0.0";
-import net from "SorinS/goose-net@v1.0.0";
-import net.ip;
+import addr;
 import stun;
 
 // Candidate types, and their type preferences (§5.1.2.2).
@@ -99,7 +98,7 @@ let ICE_TX_CONSENT: i64 = 2;
 struct IceConfig {
     ufrag: u8[..256] = [],                  // ours; random when empty
     pwd: u8[..256] = [],
-    stun_servers: net::AddrPort[..4] = [],  // for server-reflexive candidates
+    stun_servers: AddrPort[..4] = [],  // for server-reflexive candidates
     tie_breaker: u64 = 0,                   // random when 0
     check_interval: i64 = 50000,            // Ta: one new check per this
     nomination_wait: i64 = 1000000,         // the controlling agent's wait for a better pair than the first valid one
@@ -117,9 +116,9 @@ struct Candidate {
     component: i64,
     transport: u8[..8],                     // "udp"; others are parsed, never paired
     priority: u32,
-    addr: net::AddrPort,
+    addr: AddrPort,
     typ: i64,
-    related: net::AddrPort,                 // raddr and rport; kind 0 when there are none
+    related: AddrPort,                 // raddr and rport; kind 0 when there are none
     base: i64,
     generation: i64,
     ufrag: u8[..256],                       // the extension's, when the string had one
@@ -144,7 +143,7 @@ struct IceTx {
     pair: i64,                              // a check's or consent check's pair
     base: i64,
     server: i64,                            // a gathering request's STUN server
-    to: net::AddrPort,
+    to: AddrPort,
     use_candidate: bool,
     controlling: bool,                      // the role it was sent in
     cancelled: bool,                        // not sent again; a response still counts (§7.3.1.4)
@@ -152,7 +151,7 @@ struct IceTx {
     t: StunTransaction,
 }
 
-struct IceOut { base: i64, to: net::AddrPort, data: u8[..576] }
+struct IceOut { base: i64, to: AddrPort, data: u8[..576] }
 
 struct IceAgent {
     cfg: IceConfig,
@@ -161,7 +160,7 @@ struct IceAgent {
     tie_breaker: u64,
     ufrag: u8[..256], pwd: u8[..256],
     remote_ufrag: u8[..256], remote_pwd: u8[..256], has_remote: bool,
-    bases: net::AddrPort[..8],
+    bases: AddrPort[..8],
     locals: Candidate[..16],
     announced: i64,                         // locals ice_poll_candidate has given
     remotes: Candidate[..32],
@@ -189,18 +188,18 @@ struct IceAgent {
 
 // --- Small things ------------------------------------------------------------------
 
-fn ice_no_addr_port() -> net::AddrPort { stun_no_addr_port() }
+fn ice_no_addr_port() -> AddrPort { stun_no_addr_port() }
 
-let ICE_NONE_ADDR: net::Addr = net::no_addr();
+let ICE_NONE_ADDR: Addr = addr_none();
 
 // An address as compared and kept: IPv4-mapped IPv6 as IPv4.
-fn ice_norm(ap: const net::AddrPort&) -> net::AddrPort {
+fn ice_norm(ap: const AddrPort&) -> AddrPort {
     var r = copy(ap);
-    r.addr = net::unmap(ap.addr);
+    r.addr = addr_unmap(ap.addr);
     return r;
 }
 
-fn ice_same(a: const net::AddrPort&, b: const net::AddrPort&) -> bool { stun_same_addr_port(a, b) }
+fn ice_same(a: const AddrPort&, b: const AddrPort&) -> bool { stun_same_addr_port(a, b) }
 
 fn ice_rand(a: IceAgent&) -> u64 {
     a.rng = a.rng ^ (a.rng << 13);
@@ -298,10 +297,10 @@ fn ice_pair_priority(g: u32, d: u32) -> u64 {
 
 // A foundation (§5.1.1.3): the same for candidates of one type, base
 // address and STUN server; here the CRC-32 of those, in decimal.
-fn ice_foundation(t: i64, base: const net::Addr&, server: const net::Addr&) -> u8[..32] {
+fn ice_foundation(t: i64, base: const Addr&, server: const Addr&) -> u8[..32] {
     var b: u8[>..] = [t as! u8];
-    b.append(net::addr_bytes(base));
-    b.append(net::addr_bytes(server));
+    b.append(addr_bytes(base));
+    b.append(addr_bytes(server));
     var f: u8[..32] = [];
     format(f, stun_crc32(b));
     return f;
@@ -368,10 +367,10 @@ fn ice_parse_candidate(s: const u8[:]) -> Candidate, bool {
     let prio, okp = parse_uint(w[3]);
     if !okp || prio > 0xffffffff { return c, false; }
     c.priority = prio as! u32;
-    let addr, oka = net::parse_addr(w[4]);
-    let port = net::port_number(w[5]);
+    let addr, oka = addr_parse(w[4]);
+    let port = addr_port_number(w[5]);
     if !oka || port < 0 { return c, false; }
-    c.addr = net::AddrPort { addr: net::unmap(addr), port: port };
+    c.addr = AddrPort { addr: addr_unmap(addr), port: port };
     let ty = w[7];
     if ty == "host" { c.typ = ICE_HOST; }
     else if ty == "srflx" { c.typ = ICE_SRFLX; }
@@ -383,11 +382,11 @@ fn ice_parse_candidate(s: const u8[:]) -> Candidate, bool {
         let key = w[k];
         let val = w[k + 1];
         if key == "raddr" {
-            let ra, okr = net::parse_addr(val);
+            let ra, okr = addr_parse(val);
             if !okr { return c, false; }
-            c.related.addr = net::unmap(ra);
+            c.related.addr = addr_unmap(ra);
         } else if key == "rport" {
-            let rp = net::port_number(val);
+            let rp = addr_port_number(val);
             if rp < 0 { return c, false; }
             c.related.port = rp;
         } else if key == "generation" {
@@ -454,7 +453,7 @@ fn ice_local_credentials(a: const IceAgent&) -> const u8[:], const u8[:] { retur
 // The local candidate for a socket on addr (one per local interface the
 // driver binds): its base, the number the driver passes to ice_recv and
 // gets back from ice_poll; -1 when there are already ICE_MAX_BASES.
-fn ice_add_host(a: IceAgent&, addr: const net::AddrPort&) -> i64 {
+fn ice_add_host(a: IceAgent&, addr: const AddrPort&) -> i64 {
     if a.bases.len >= ICE_MAX_BASES || a.locals.len >= ICE_MAX_LOCALS { return -1; }
     let b = a.bases.len;
     let ap = ice_norm(addr);
@@ -481,7 +480,7 @@ fn ice_gather(a: IceAgent&, now: i64) {
     a.gathering = 1;
     a.gather_started = now;
     for b in a.bases.len {
-        if net::is_loopback(a.bases[b].addr) { continue; }
+        if addr_is_loopback(a.bases[b].addr) { continue; }
         for s in a.cfg.stun_servers.len {
             if a.cfg.stun_servers[s].addr.kind != a.bases[b].addr.kind || a.gather_todo.len == a.gather_todo.cap { continue; }
             a.gather_todo.push(b * 4 + s);
@@ -557,7 +556,7 @@ fn ice_add_pair(a: IceAgent&, li: i64, r: i64) -> i64 {
     let rc = a.remotes[r];
     if l.typ != ICE_HOST || l.addr.addr.kind != rc.addr.addr.kind { return -1; }
     // A loopback base reaches only a loopback peer, and the other way round.
-    if net::is_loopback(l.addr.addr) != net::is_loopback(rc.addr.addr) { return -1; }
+    if addr_is_loopback(l.addr.addr) != addr_is_loopback(rc.addr.addr) { return -1; }
     for p in a.pairs.len { if a.pairs[p].local == li && a.pairs[p].remote == r { return p; } }
     if a.pairs.len >= ICE_MAX_PAIRS { return -1; }
     var p = ice_pair();
@@ -677,14 +676,14 @@ fn ice_selected_pair(a: const IceAgent&) -> Candidate, Candidate, bool {
 // Where the caller sends its own datagrams: the base and the remote
 // address of the selected pair; false with none, or with consent lost
 // (failed) or the agent closed (RFC 7675 §5.1: stop sending).
-fn ice_route(a: const IceAgent&) -> i64, net::AddrPort, bool {
+fn ice_route(a: const IceAgent&) -> i64, AddrPort, bool {
     let ok = a.has_selected && a.state != ICE_FAILED && a.state != ICE_CLOSED;
     return a.sel_base, a.sel_remote.addr, ok;
 }
 
 // --- Sending ---------------------------------------------------------------------------
 
-fn ice_queue(a: IceAgent&, base: i64, to: const net::AddrPort&, d: const u8[:]) {
+fn ice_queue(a: IceAgent&, base: i64, to: const AddrPort&, d: const u8[:]) {
     if a.out_w - a.out_r >= ICE_OUTBOX || d.len > 576 { return; }
     let k = a.out_w % ICE_OUTBOX;
     a.out[k].base = base;
@@ -696,7 +695,7 @@ fn ice_queue(a: IceAgent&, base: i64, to: const net::AddrPort&, d: const u8[:]) 
 
 // The next datagram to send, its base and where to: empty when there is
 // nothing (the timers due by now have run first).
-fn ice_poll(a: IceAgent&, now: i64) -> u8[>..], i64, net::AddrPort {
+fn ice_poll(a: IceAgent&, now: i64) -> u8[>..], i64, AddrPort {
     var d: u8[>..] = [];
     ice_tick(a, now);
     if a.out_r == a.out_w { return d, -1, ice_no_addr_port(); }
@@ -712,7 +711,7 @@ fn ice_free_tx(a: const IceAgent&) -> i64 {
 }
 
 // Starts a transaction for req (its first send now): its slot, or -1.
-fn ice_start_tx(a: IceAgent&, kind: i64, base: i64, to: const net::AddrPort&, req: const u8[:], rto: i64, rc: i64, rm: i64) -> i64 {
+fn ice_start_tx(a: IceAgent&, kind: i64, base: i64, to: const AddrPort&, req: const u8[:], rto: i64, rc: i64, rm: i64) -> i64 {
     let k = ice_free_tx(a);
     if k < 0 { return -1; }
     a.txs[k].used = true;
@@ -776,7 +775,7 @@ fn ice_send_check(a: IceAgent&, p: i64, kind: i64) -> bool {
     return true;
 }
 
-fn ice_send_response(a: IceAgent&, base: i64, to: const net::AddrPort&, m: const StunMsg&) {
+fn ice_send_response(a: IceAgent&, base: i64, to: const AddrPort&, m: const StunMsg&) {
     var resp: u8[>..] = [];
     stun_begin(resp, STUN_BINDING_SUCCESS, m.tid);
     stun_add_xor_mapped_address(resp, to);
@@ -786,7 +785,7 @@ fn ice_send_response(a: IceAgent&, base: i64, to: const net::AddrPort&, m: const
 }
 
 // An error response; with integrity unless the request's failed (400, 401).
-fn ice_send_error(a: IceAgent&, base: i64, to: const net::AddrPort&, m: const StunMsg&, code: i64, unknown: const u16[:]) {
+fn ice_send_error(a: IceAgent&, base: i64, to: const AddrPort&, m: const StunMsg&, code: i64, unknown: const u16[:]) {
     var resp: u8[>..] = [];
     stun_begin(resp, STUN_BINDING_ERROR, m.tid);
     stun_add_error_code(resp, code, stun_reason(code));
@@ -800,7 +799,7 @@ fn ice_send_error(a: IceAgent&, base: i64, to: const net::AddrPort&, m: const St
 
 // A datagram that came to base from `from`: STUN for the agent (answered,
 // or a response taken), the caller's data, or dropped.
-fn ice_recv(a: IceAgent&, base: i64, from: const net::AddrPort&, d: const u8[:], now: i64) -> i64 {
+fn ice_recv(a: IceAgent&, base: i64, from: const AddrPort&, d: const u8[:], now: i64) -> i64 {
     a.now = now;
     if a.state == ICE_CLOSED || base < 0 || base >= a.bases.len || d.len == 0 { return ICE_RECV_DROPPED; }
     let src = ice_norm(from);
@@ -822,13 +821,13 @@ fn ice_recv(a: IceAgent&, base: i64, from: const net::AddrPort&, d: const u8[:],
     return ICE_RECV_STUN;
 }
 
-fn ice_known_remote(a: const IceAgent&, src: const net::AddrPort&) -> bool {
+fn ice_known_remote(a: const IceAgent&, src: const AddrPort&) -> bool {
     for r in a.remotes { if ice_same(r.addr, src) { return true; } }
     return a.has_selected && ice_same(a.sel_remote.addr, src);
 }
 
 // Something came on the selected route: it is alive.
-fn ice_heard(a: IceAgent&, base: i64, src: const net::AddrPort&) {
+fn ice_heard(a: IceAgent&, base: i64, src: const AddrPort&) {
     if !a.has_selected || base != a.sel_base || !ice_same(a.sel_remote.addr, src) { return; }
     a.last_recv = a.now;
     if a.state == ICE_DISCONNECTED { ice_set_state(a, ICE_CONNECTED); }
@@ -842,7 +841,7 @@ fn ice_host_of(a: const IceAgent&, base: i64) -> i64 {
 // A Binding request (§7.3): authenticated with our password and ufrag,
 // a role conflict settled, answered; its source learned as a
 // peer-reflexive candidate if new; a triggered check; USE-CANDIDATE.
-fn ice_request(a: IceAgent&, base: i64, src: const net::AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
+fn ice_request(a: IceAgent&, base: i64, src: const AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
     let none: u16[0] = [];
     let user, has_user = stun_username(m, d);
     if !has_user || m.integrity_at < 0 {
@@ -946,7 +945,7 @@ fn ice_find_tx(a: const IceAgent&, m: const StunMsg&) -> i64 {
 
 // A response to one of our requests: a STUN server's (gathering), or the
 // peer's to a check or a consent check (§7.2.5).
-fn ice_response(a: IceAgent&, base: i64, src: const net::AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
+fn ice_response(a: IceAgent&, base: i64, src: const AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
     let k = ice_find_tx(a, m);
     if k < 0 { return ICE_RECV_DROPPED; }
     if a.txs[k].kind == ICE_TX_GATHER { return ice_gather_response(a, k, base, src, m, d); }
@@ -1026,7 +1025,7 @@ fn ice_pair_failed(a: IceAgent&, p: i64) {
 
 // A STUN server's answer: a server-reflexive candidate, unless it is the
 // base's own address (no NAT: redundant, §5.1.3).
-fn ice_gather_response(a: IceAgent&, k: i64, base: i64, src: const net::AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
+fn ice_gather_response(a: IceAgent&, k: i64, base: i64, src: const AddrPort&, m: const StunMsg&, d: const u8[:]) -> i64 {
     let tx = a.txs[k];
     if !ice_same(src, tx.to) || base != tx.base { return ICE_RECV_DROPPED; }
     a.txs[k].used = false;
@@ -1247,110 +1246,4 @@ fn ice_update_state(a: IceAgent&, now: i64) {
             if all_failed { ice_set_state(a, ICE_FAILED); }
         }
     }
-}
-
-// --- Over UDP ---------------------------------------------------------------------------
-
-// The sockets of an agent, one per base, in the order of the bases.
-struct IceSockets { fds: i64[..8] }
-
-fn ice_now() -> i64 { time_ns() / 1000 }
-
-// The machine's addresses to gather host candidates on. goose-net has no
-// list of interfaces, so this is the address the system would send from
-// toward the Internet, IPv4 and IPv6 (a UDP socket "connected" to a
-// public address and asked its local address: no datagram goes out),
-// and with `loopback` 127.0.0.1 too.
-fn ice_local_addresses(loopback: bool) -> net::Addr[>..] {
-    var out: net::Addr[>..] = [];
-    let probes: const u8[:][2] = ["192.0.2.1", "2001:db8::1"];
-    for p in probes {
-        let fd = net::dial_udp(p, 9);
-        if fd < 0 { continue; }
-        let ap, e = net::local_addr(fd);
-        net::close(fd);
-        if e < 0 { continue; }
-        let a = net::unmap(ap.addr);
-        if a.kind == 0 || net::is_unspecified(a) || net::is_loopback(a) { continue; }
-        out.push(a);
-    }
-    if loopback { out.push(net::addr_v4(127, 0, 0, 1)); }
-    return out;
-}
-
-// A socket on addr (an address as text), its port the first free one in
-// port_min..port_max (port_min 0: one the system picks), and its host
-// candidate: the base, or a net error.
-fn ice_bind(a: IceAgent&, s: IceSockets&, addr: const u8[:], port_min: i64, port_max: i64) -> i64 {
-    if s.fds.len >= s.fds.cap { return net::ERR_ARG; }
-    var fd: i64 = -1;
-    if port_min == 0 {
-        fd = net::listen_udp(addr, 0);
-    } else {
-        let span = port_max - port_min + 1;
-        let start = (ice_random_u64() % span as! u64) as! i64;
-        for i in span {
-            fd = net::listen_udp(addr, port_min + (start + i) % span);
-            if fd >= 0 { break; }
-        }
-    }
-    if fd < 0 { return fd; }
-    let ap, e = net::local_addr(fd);
-    if e < 0 { net::close(fd); return e; }
-    let b = ice_add_host(a, ap);
-    if b < 0 { net::close(fd); return net::ERR_ARG; }
-    s.fds.push(fd);
-    return b;
-}
-
-// What the agent has to send, sent.
-fn ice_flush(s: const IceSockets&, a: IceAgent&) {
-    for k in 64 {
-        let d, base, to = ice_poll(a, ice_now());
-        if d.len == 0 { break; }
-        if base >= 0 && base < s.fds.len { let n = net::send_to(s.fds[base], d, to); }
-    }
-}
-
-// One round: what the agent has goes out, the sockets are waited on up
-// to max_ms (less when a timer is due sooner), every datagram there is
-// taken, timers fire, what the agent has goes out again. A datagram that
-// is the caller's (not STUN, from the peer) is given to the block.
-fn ice_step<F>(s: const IceSockets&, a: IceAgent&, max_ms: i64) {
-    ice_flush(s, a);
-    let now0 = ice_now();
-    var timeout = max_ms;
-    let t = ice_next_timeout(a);
-    if t != 0 { timeout = ::max(::min((t - now0 + 999) / 1000, max_ms), 1); }
-    var want: u8[8] = [0; 8];
-    var ready: u8[8] = [0; 8];
-    for i in s.fds.len { want[i] = net::WANT_READ; }
-    var buf: u8[2048] = [0; 2048];
-    let n = net::poll(s.fds, want[..s.fds.len], ready[..s.fds.len], ::max(timeout, 1) as! i32);
-    if n > 0 {
-        for b in s.fds.len {
-            if ready[b] == 0 { continue; }
-            for j in 64 {
-                let got, from = net::recv_from(s.fds[b], buf, -1);
-                if got <= 0 { break; }
-                let d = buf[..got];
-                if ice_recv(a, b, from, d, ice_now()) == ICE_RECV_DATA { F(d); }
-            }
-        }
-    }
-    ice_on_timeout(a, ice_now());
-    ice_flush(s, a);
-}
-
-// data on the selected pair: its length, or a net error (net::ERR_ARG
-// with no route).
-fn ice_send(s: const IceSockets&, a: const IceAgent&, data: const u8[:]) -> i64 {
-    let base, to, ok = ice_route(a);
-    if !ok || base < 0 || base >= s.fds.len { return net::ERR_ARG; }
-    return net::send_to(s.fds[base], data, to);
-}
-
-fn ice_close_sockets(s: IceSockets&) {
-    for fd in s.fds { net::close(fd); }
-    s.fds.clear();
 }

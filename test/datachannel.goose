@@ -9,7 +9,6 @@
 import std;
 import webrtc from "..";
 import crypto from "SorinS/goose-crypto@v1.0.0";
-import net from "SorinS/goose-net@v1.0.0";
 import webrtc.sctp;
 import webrtc.datachannel;
 

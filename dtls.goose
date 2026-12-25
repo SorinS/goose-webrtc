@@ -2,9 +2,10 @@
 // 5764), after Go's pion/dtls; both sides. The connection is sans-IO,
 // as goose-quic's: dtls_recv takes a datagram and the time, dtls_poll
 // gives the datagrams to send, dtls_next_timeout says when it next wants
-// to be woken and dtls_on_timeout wakes it; a driver (webrtc.dtls_udp, or
-// ICE's) carries the datagrams. Times are microseconds; start the clock
-// above 0, which dtls_next_timeout gives for never.
+// to be woken and dtls_on_timeout wakes it; the caller carries the
+// datagrams (over ICE's route, or with webrtc.udp's dtls_dial and
+// dtls_accept on a socket of their own). Times are microseconds; start
+// the clock above 0, which dtls_next_timeout gives for never.
 //
 //   var cfg = webrtc::dtls_config(webrtc::dtls_generate_certificate());
 //   cfg.remote_fingerprint.append(fp_from_sdp);       // "sha-256 AB:CD:..."

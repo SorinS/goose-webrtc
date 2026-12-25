@@ -14,6 +14,7 @@ import crypto from "SorinS/goose-crypto@v1.0.0";
 import net from "SorinS/goose-net@v1.0.0";
 import webrtc.stun;
 import webrtc.ice;
+import webrtc.udp;
 
 var checks = 0;
 
@@ -34,21 +35,21 @@ fn rnd(n: i64) -> i64 {
     return ((seed >> 33) % n as! u64) as! i64;
 }
 
-fn ap(s: const u8[:]) -> net::AddrPort {
-    let a, ok = net::parse_addr_port(s);
+fn ap(s: const u8[:]) -> webrtc::AddrPort {
+    let a, ok = webrtc::addr_port_parse(s);
     assert(ok);
     return a;
 }
 
 // A datagram in flight: to agent dst's base 0, from an address, arriving at `at`.
-struct Flight { dst: i64, from: net::AddrPort, data: u8[..600], at: i64 }
+struct Flight { dst: i64, from: webrtc::AddrPort, data: u8[..600], at: i64 }
 
 struct World {
     ag: webrtc::IceAgent[2],
-    hosts: net::AddrPort[2],         // each agent's one socket
+    hosts: webrtc::AddrPort[2],         // each agent's one socket
     nat: bool[2],                    // behind a NAT, which maps its socket to public
-    public: net::AddrPort[2],
-    stun: net::AddrPort,             // a STUN server's address
+    public: webrtc::AddrPort[2],
+    stun: webrtc::AddrPort,             // a STUN server's address
     stun_answers: bool,
     cut: bool,                       // nothing passes between the agents
     loss: i64,                       // percent dropped; with loss on, latency varies (reordering)
@@ -113,7 +114,7 @@ fn creds(i: i64) -> u8[..256], u8[..256] {
 
 // A datagram agent i sends from its base to `to`: through its NAT, to the
 // other agent or the STUN server, perhaps lost.
-fn route(i: i64, to: const net::AddrPort&, d: const u8[:]) {
+fn route(i: i64, to: const webrtc::AddrPort&, d: const u8[:]) {
     let src = if w.nat[i] { w.public[i] } else { w.hosts[i] };
     if webrtc::stun_same_addr_port(to, w.stun) {
         w.stun_sent[i]++;
@@ -133,7 +134,7 @@ fn route(i: i64, to: const net::AddrPort&, d: const u8[:]) {
     launch(j, src, d);
 }
 
-fn launch(dst: i64, from: const net::AddrPort&, d: const u8[:]) {
+fn launch(dst: i64, from: const webrtc::AddrPort&, d: const u8[:]) {
     if w.loss > 0 && rnd(100) < w.loss { return; }
     if w.flights.len == w.flights.cap { return; }
     let lat = if w.loss > 0 { 1000 + rnd(4) * 1000 } else { 1000 };
@@ -543,7 +544,7 @@ fn udp() {
     check(webrtc::ice_bind(a, sa, "127.0.0.1", 0, 0) == 0, "udp: a bound");
     check(webrtc::ice_bind(b, sb, "127.0.0.1", 0, 0) == 0, "udp: b bound");
     let addrs = webrtc::ice_local_addresses(true);
-    check(addrs.len >= 1 && net::is_loopback(addrs[addrs.len - 1]), "udp: local addresses");
+    check(addrs.len >= 1 && webrtc::addr_is_loopback(addrs[addrs.len - 1]), "udp: local addresses");
     loop {
         let c, ok = webrtc::ice_poll_candidate(a);
         if !ok { break; }
@@ -580,7 +581,7 @@ fn udp() {
     }
     check(got_a == 3 && got_b == 3, "udp: data both ways");
     let la, ra, oka = webrtc::ice_selected_pair(a);
-    check(oka && net::is_loopback(la.addr.addr) && net::is_loopback(ra.addr.addr), "udp: a loopback pair");
+    check(oka && webrtc::addr_is_loopback(la.addr.addr) && webrtc::addr_is_loopback(ra.addr.addr), "udp: a loopback pair");
     print("udp: connected over 127.0.0.1, data both ways");
     webrtc::ice_close_sockets(sa);
     webrtc::ice_close_sockets(sb);

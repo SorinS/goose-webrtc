@@ -21,6 +21,7 @@ import crypto from "SorinS/goose-crypto@v1.0.0";
 import net from "SorinS/goose-net@v1.0.0";
 import webrtc.stun;
 import webrtc.ice;
+import webrtc.udp;
 
 fn fail(what: const u8[:]) {
     print("goose: FAIL ", what);

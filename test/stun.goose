@@ -7,7 +7,6 @@
 import std;
 import webrtc from "..";
 import crypto from "SorinS/goose-crypto@v1.0.0";
-import net from "SorinS/goose-net@v1.0.0";
 import webrtc.stun;
 
 var checks = 0;
@@ -127,7 +126,7 @@ fn sample_response(hex: const u8[:], want: const u8[:]) {
     check(webrtc::stun_check_fingerprint(m, d), "response fingerprint");
     let ap, has = webrtc::stun_xor_mapped_address(m, d);
     check(has, "response address");
-    let s = net::addr_port_string(ap);
+    let s = webrtc::addr_port_string(ap);
     check(s == want, "response address value");
     print("response: ", s);
 
@@ -177,9 +176,9 @@ fn round_trips() {
     let tid: u8[12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     var out: u8[>..] = [];
     webrtc::stun_begin(out, webrtc::STUN_BINDING_SUCCESS, tid);
-    let a, aok = net::parse_addr_port("[2001:db8::7]:5000");
+    let a, aok = webrtc::addr_port_parse("[2001:db8::7]:5000");
     webrtc::stun_add_xor_mapped_address(out, a);
-    let b, bok = net::parse_addr_port("10.0.0.9:7");
+    let b, bok = webrtc::addr_port_parse("10.0.0.9:7");
     webrtc::stun_add_address(out, webrtc::STUN_ATTR_MAPPED_ADDRESS, b, false);
     webrtc::stun_add_integrity(out, "key");
     webrtc::stun_add_integrity_sha256(out, "key");
@@ -191,7 +190,7 @@ fn round_trips() {
     check(webrtc::stun_check_fingerprint(m, out), "fingerprint after both");
     let x, hx = webrtc::stun_xor_mapped_address(m, out);
     let y, hy = webrtc::stun_mapped_address(m, out);
-    check(hx && hy && net::addr_port_string(x) == "[2001:db8::7]:5000" && net::addr_port_string(y) == "10.0.0.9:7", "addresses");
+    check(hx && hy && webrtc::addr_port_string(x) == "[2001:db8::7]:5000" && webrtc::addr_port_string(y) == "10.0.0.9:7", "addresses");
     // A bit flipped anywhere before FINGERPRINT breaks it, and the integrity.
     for i in out.len - 8 {
         var bad = copy(out);
